@@ -67,7 +67,7 @@ yarn は `yarn -v` の major で classic(v1) / berry(v2+) を判別し、install
 - `claude plugin validate` で、Claude Code の宣言（`.claude-plugin/plugin.json` など）を検証する。警告では失敗しない
 - `tako-plugin-check`（`@yuske-nakajima/tako-plugin-kit`）で、tako の宣言（`.tako-plugin/plugin.json`）を検証し、プラグインのサーバーと MCP のサーバーを起動から終了まで動かして約束事を確かめる
 
-Claude Code のサインインは要らない。`tako-plugin-check` は、`plugin-path` かルートの `node_modules/.bin` にあればそれを使い、なければ `plugin-kit-version` の版を npm から入れる。使ったほうをログに出す。
+Claude Code のサインインは要らない。`tako-plugin-check` は、`plugin-path` かルートの `node_modules` にあればそれを使い、なければ `plugin-kit-version` の版を npm から入れる。使ったほうをログに出す。
 
 #### 呼び出し方
 
@@ -100,7 +100,7 @@ secrets を参照しないため `secrets: inherit` は不要。
 #### 前提条件（呼び出し側リポジトリ）
 
 1. `.mise.toml` に `node`（22.22.0 以上）と、使うパッケージマネージャの定義がある。npm は Node.js 同梱のため定義は不要
-2. 依存があるなら、lockfile がルートか `plugin-path` にコミットされている。両方にあれば両方で入れる。検出の優先順位は dep-check.yml と同じ。yarn berry でも `node_modules` に入れる
+2. 依存があるなら、lockfile がルートか `plugin-path` にコミットされている。両方にあれば両方で入れる。ルートの workspace に入っているプラグインは、ルートでまとめて入れる。検出の優先順位は dep-check.yml と同じ。yarn berry でも `node_modules` に入れる
 3. 依存の postinstall は実行しない。ネイティブモジュールのビルドが要るプラグインは、`build-command` の先頭で動かす（例: `pnpm rebuild && pnpm run build`）
 
 ## バージョン運用

@@ -29,6 +29,9 @@ jobs:
     timeout-minutes: 15
     env:
       PLUGIN_PATH: ${{ inputs.plugin-path }}
+      # tako-plugin-check は yarn を通さずにサーバーを動かすので、yarn berry でも
+      # Plug'n'Play を使わず node_modules に入れる。ビルドの yarn にも同じ設定が要る。
+      YARN_NODE_LINKER: node-modules
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,17 +42,21 @@ jobs:
       # ルートと、独自の lockfile を持つプラグインのディレクトリーに依存を入れる。
       # 依存の postinstall は実行しない（サプライチェーン対策）。
       # lockfile の優先順位は dep-check.yml と同じ。
-      # tako-plugin-check は yarn を通さずにサーバーを動かすので、yarn berry でも
-      # Plug'n'Play を使わず node_modules に入れる。
       - name: Install dependencies
         run: |
           install_in() {
             cd "$1"
             if [ -f pnpm-lock.yaml ]; then
-              pnpm install --frozen-lockfile --ignore-scripts
+              # 上の階層の workspace に入っていないディレクトリーでは、--ignore-workspace が
+              # ないと、上の階層だけを対象にして何も入れずに成功する
+              if [ -f pnpm-workspace.yaml ]; then
+                pnpm install --frozen-lockfile --ignore-scripts
+              else
+                pnpm install --frozen-lockfile --ignore-scripts --ignore-workspace
+              fi
             elif [ -f yarn.lock ]; then
               if [ "$(yarn -v | cut -d. -f1)" -ge 2 ]; then
-                YARN_ENABLE_SCRIPTS=false YARN_NODE_LINKER=node-modules yarn install --immutable
+                YARN_ENABLE_SCRIPTS=false yarn install --immutable
               else
                 yarn install --frozen-lockfile --ignore-scripts
               fi
@@ -62,8 +69,9 @@ jobs:
             fi
           }
           (install_in .)
-          # build-command が作るディレクトリーは、ここではまだない
-          if [ -d "$PLUGIN_PATH" ] && ! [ "$PLUGIN_PATH" -ef . ]; then
+          # build-command が作るディレクトリーは、ここではまだない。
+          # ルートの workspace に入っていれば、ルートの install が node_modules を作っている
+          if [ -d "$PLUGIN_PATH" ] && ! [ -d "$PLUGIN_PATH/node_modules" ]; then
             (install_in "$PLUGIN_PATH")
           fi
 
@@ -90,17 +98,20 @@ jobs:
 
       # tako の宣言を検証し、サーバーと MCP のサーバーを起動から終了まで動かす。
       # リポジトリが入れた版を優先し、なければ外で入れる。
+      # pnpm が .bin に置く起動用のスクリプトは NODE_PATH を足し、宣言していない依存まで
+      # サーバーから読めるようにするので、本体を node で直接動かす。
       - name: Check tako conventions
         env:
           VERSION: ${{ inputs.plugin-kit-version }}
         run: |
-          for bin in "$PLUGIN_PATH/node_modules/.bin" node_modules/.bin; do
-            if [ -x "$bin/tako-plugin-check" ]; then
-              echo "リポジトリの $bin/tako-plugin-check を使います"
-              "$bin/tako-plugin-check" "$PLUGIN_PATH"
+          check=node_modules/@yuske-nakajima/tako-plugin-kit/bin/tako-plugin-check.js
+          for dir in "$PLUGIN_PATH" .; do
+            if [ -f "$dir/$check" ]; then
+              echo "リポジトリの $dir/$check を使います"
+              node "$dir/$check" "$PLUGIN_PATH"
               exit
             fi
           done
           echo "npm の @yuske-nakajima/tako-plugin-kit@$VERSION を使います"
           (cd "$RUNNER_TEMP" && npm install --prefix "$RUNNER_TEMP/tako-plugin-kit" --ignore-scripts --no-audit --no-fund "@yuske-nakajima/tako-plugin-kit@$VERSION")
-          "$RUNNER_TEMP/tako-plugin-kit/node_modules/.bin/tako-plugin-check" "$PLUGIN_PATH"
+          node "$RUNNER_TEMP/tako-plugin-kit/$check" "$PLUGIN_PATH"

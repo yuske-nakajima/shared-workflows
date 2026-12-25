@@ -36,24 +36,35 @@ jobs:
 
       - uses: jdx/mise-action@v5
 
+      # ルートと、独自の lockfile を持つプラグインのディレクトリーに依存を入れる。
       # 依存の postinstall は実行しない（サプライチェーン対策）。
       # lockfile の優先順位は dep-check.yml と同じ。
+      # tako-plugin-check は yarn を通さずにサーバーを動かすので、yarn berry でも
+      # Plug'n'Play を使わず node_modules に入れる。
       - name: Install dependencies
         run: |
-          if [ -f pnpm-lock.yaml ]; then
-            pnpm install --frozen-lockfile --ignore-scripts
-          elif [ -f yarn.lock ]; then
-            if [ "$(yarn -v | cut -d. -f1)" -ge 2 ]; then
-              YARN_ENABLE_SCRIPTS=false yarn install --immutable
+          install_in() {
+            cd "$1"
+            if [ -f pnpm-lock.yaml ]; then
+              pnpm install --frozen-lockfile --ignore-scripts
+            elif [ -f yarn.lock ]; then
+              if [ "$(yarn -v | cut -d. -f1)" -ge 2 ]; then
+                YARN_ENABLE_SCRIPTS=false YARN_NODE_LINKER=node-modules yarn install --immutable
+              else
+                yarn install --frozen-lockfile --ignore-scripts
+              fi
+            elif [ -f bun.lockb ] || [ -f bun.lock ]; then
+              bun install --frozen-lockfile --ignore-scripts
+            elif [ -f package-lock.json ]; then
+              npm ci --ignore-scripts
             else
-              yarn install --frozen-lockfile --ignore-scripts
+              echo "$1 に lockfile がないため、依存を入れません"
             fi
-          elif [ -f bun.lockb ] || [ -f bun.lock ]; then
-            bun install --frozen-lockfile --ignore-scripts
-          elif [ -f package-lock.json ]; then
-            npm ci --ignore-scripts
-          else
-            echo "lockfile がないため、依存を入れません"
+          }
+          (install_in .)
+          # build-command が作るディレクトリーは、ここではまだない
+          if [ -d "$PLUGIN_PATH" ] && ! [ "$PLUGIN_PATH" -ef . ]; then
+            (install_in "$PLUGIN_PATH")
           fi
 
       - name: Build

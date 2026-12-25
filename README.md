@@ -100,7 +100,7 @@ secrets を参照しないため `secrets: inherit` は不要。
 #### 前提条件（呼び出し側リポジトリ）
 
 1. `.mise.toml` に `node`（22.22.0 以上）と、使うパッケージマネージャの定義がある。npm は Node.js 同梱のため定義は不要
-2. 依存があるなら lockfile がコミットされている。検出の優先順位は dep-check.yml と同じ
+2. 依存があるなら、lockfile がルートか `plugin-path` にコミットされている。両方にあれば両方で入れる。検出の優先順位は dep-check.yml と同じ。yarn berry でも `node_modules` に入れる
 3. 依存の postinstall は実行しない。ネイティブモジュールのビルドが要るプラグインは、`build-command` の先頭で動かす（例: `pnpm rebuild && pnpm run build`）
 
 ## バージョン運用

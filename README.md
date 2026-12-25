@@ -60,6 +60,47 @@ yarn は `yarn -v` の major で classic(v1) / berry(v2+) を判別し、install
 
 `permissions` は再利用ワークフロー側でも宣言しているが、実効権限は caller の `GITHUB_TOKEN` 権限で上限が決まる。caller 側にも `issues: write` が必要。
 
+### tako-plugin-check.yml — tako のプラグインの検査
+
+[tako](https://github.com/yuske-nakajima/tako) のプラグインを、次の順に検査する。どれかに失敗するとジョブが失敗する。
+
+- `claude plugin validate` で、Claude Code の宣言（`.claude-plugin/plugin.json` など）を検証する。警告では失敗しない
+- `tako-plugin-check`（`@yuske-nakajima/tako-plugin-kit`）で、tako の宣言（`.tako-plugin/plugin.json`）を検証し、プラグインのサーバーと MCP のサーバーを起動から終了まで動かして約束事を確かめる
+
+Claude Code は npm の `stable` の版を使う。サインインは要らない。`tako-plugin-check` は、リポジトリが `@yuske-nakajima/tako-plugin-kit` を依存に持てばその版を、持たなければ npm の最新版を使う。
+
+#### 呼び出し方
+
+```yaml
+name: Plugin Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  plugin-check:
+    uses: yuske-nakajima/shared-workflows/.github/workflows/tako-plugin-check.yml@v1
+    with:
+      build-command: pnpm run dev:plugin
+      plugin-path: .dev-plugin
+```
+
+| 入力 | 既定 | 内容 |
+|------|------|------|
+| `build-command` | なし | 検査の前に、リポジトリのルートで動かすコマンド |
+| `plugin-path` | `.` | 検査するプラグインのディレクトリー |
+
+宣言が `npx` で npm のパッケージを動かすプラグインでは、そのままだと公開版を検査する。公開していない変更を検査するには、手元のビルドを動かす宣言の写しを `build-command` で作り、`plugin-path` で指す。上の例は、[tako-plugin-template](https://github.com/yuske-nakajima/tako-plugin-template) から作ったリポジトリの書き方。
+
+secrets を参照しないため `secrets: inherit` は不要。
+
+#### 前提条件（呼び出し側リポジトリ）
+
+1. `.mise.toml` に `node`（22.22.0 以上）と、使うパッケージマネージャの定義がある。npm は Node.js 同梱のため定義は不要
+2. 依存があるなら lockfile がコミットされている。検出の優先順位は dep-check.yml と同じ。依存の postinstall は実行しない
+
 ## バージョン運用
 
 `@v1` で参照する。マージ後に `v1` タグを打つ。

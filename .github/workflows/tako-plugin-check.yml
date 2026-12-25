@@ -1,0 +1,77 @@
+name: Tako Plugin Check
+
+on:
+  workflow_call:
+    inputs:
+      build-command:
+        description: 検査の前に、リポジトリのルートで動かすコマンド。空なら何も動かさない
+        type: string
+        default: ""
+      plugin-path:
+        description: 検査するプラグインのディレクトリー。リポジトリのルートからの相対パス
+        type: string
+        default: "."
+
+permissions:
+  contents: read
+
+jobs:
+  tako-plugin-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PLUGIN_PATH: ${{ inputs.plugin-path }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@v5
+
+      # 依存の postinstall は実行しない（サプライチェーン対策）。
+      # lockfile の優先順位は dep-check.yml と同じ。
+      - name: Install dependencies
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile --ignore-scripts
+          elif [ -f yarn.lock ]; then
+            if [ "$(yarn -v | cut -d. -f1)" -ge 2 ]; then
+              YARN_ENABLE_SCRIPTS=false yarn install --immutable
+            else
+              yarn install --frozen-lockfile --ignore-scripts
+            fi
+          elif [ -f bun.lockb ] || [ -f bun.lock ]; then
+            bun install --frozen-lockfile --ignore-scripts
+          elif [ -f package-lock.json ]; then
+            npm ci --ignore-scripts
+          else
+            echo "lockfile がないため、依存を入れません"
+          fi
+
+      - name: Build
+        if: inputs.build-command != ''
+        env:
+          BUILD_COMMAND: ${{ inputs.build-command }}
+        run: bash -euo pipefail -c "$BUILD_COMMAND"
+
+      # claude の本体は postinstall が置くので、ここではスクリプトを止めない。
+      # リポジトリの .npmrc と package.json の影響を受けないよう、外で入れる。
+      - name: Install Claude Code
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund @anthropic-ai/claude-code@stable
+          "$RUNNER_TEMP/claude-code/node_modules/.bin/claude" --version
+
+      - name: Validate Claude Code manifest
+        run: '"$RUNNER_TEMP/claude-code/node_modules/.bin/claude" plugin validate "$PLUGIN_PATH"'
+
+      # tako の宣言を検証し、サーバーと MCP のサーバーを起動から終了まで動かす。
+      # リポジトリが依存に持つ版を優先し、なければ公開版を使う。
+      - name: Check tako conventions
+        run: |
+          if [ -x node_modules/.bin/tako-plugin-check ]; then
+            node_modules/.bin/tako-plugin-check "$PLUGIN_PATH"
+          else
+            npm install --prefix "$RUNNER_TEMP/tako-plugin-kit" --ignore-scripts --no-audit --no-fund @yuske-nakajima/tako-plugin-kit@latest
+            "$RUNNER_TEMP/tako-plugin-kit/node_modules/.bin/tako-plugin-check" "$PLUGIN_PATH"
+          fi

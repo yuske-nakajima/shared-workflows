@@ -67,7 +67,7 @@ yarn は `yarn -v` の major で classic(v1) / berry(v2+) を判別し、install
 - `claude plugin validate` で、Claude Code の宣言（`.claude-plugin/plugin.json` など）を検証する。警告では失敗しない
 - `tako-plugin-check`（`@yuske-nakajima/tako-plugin-kit`）で、tako の宣言（`.tako-plugin/plugin.json`）を検証し、プラグインのサーバーと MCP のサーバーを起動から終了まで動かして約束事を確かめる
 
-Claude Code は npm の `stable` の版を使う。サインインは要らない。`tako-plugin-check` は、リポジトリが `@yuske-nakajima/tako-plugin-kit` を依存に持てばその版を、持たなければ npm の最新版を使う。
+Claude Code のサインインは要らない。`tako-plugin-check` は、`plugin-path` かルートの `node_modules/.bin` にあればそれを使い、なければ `plugin-kit-version` の版を npm から入れる。使ったほうをログに出す。
 
 #### 呼び出し方
 
@@ -83,23 +83,25 @@ jobs:
   plugin-check:
     uses: yuske-nakajima/shared-workflows/.github/workflows/tako-plugin-check.yml@v1
     with:
-      build-command: pnpm run dev:plugin
-      plugin-path: .dev-plugin
+      build-command: pnpm run build
 ```
 
 | 入力 | 既定 | 内容 |
 |------|------|------|
 | `build-command` | なし | 検査の前に、リポジトリのルートで動かすコマンド |
 | `plugin-path` | `.` | 検査するプラグインのディレクトリー |
+| `claude-code-version` | 2.1.352 | 検証に使う Claude Code の版 |
+| `plugin-kit-version` | 0.6.0 | リポジトリに `tako-plugin-check` がないときに使う版 |
 
-宣言が `npx` で npm のパッケージを動かすプラグインでは、そのままだと公開版を検査する。公開していない変更を検査するには、手元のビルドを動かす宣言の写しを `build-command` で作り、`plugin-path` で指す。上の例は、[tako-plugin-template](https://github.com/yuske-nakajima/tako-plugin-template) から作ったリポジトリの書き方。
+上の例は、[tako-plugin-template](https://github.com/yuske-nakajima/tako-plugin-template) から作ったリポジトリの書き方。宣言が `npx` で動かすパッケージが、`plugin-path` の `package.json` と同じ名前なら、npm の公開版ではなく、その場でビルドした中身を検査する。名前が違うパッケージは、npm の公開版を検査する。
 
 secrets を参照しないため `secrets: inherit` は不要。
 
 #### 前提条件（呼び出し側リポジトリ）
 
 1. `.mise.toml` に `node`（22.22.0 以上）と、使うパッケージマネージャの定義がある。npm は Node.js 同梱のため定義は不要
-2. 依存があるなら lockfile がコミットされている。検出の優先順位は dep-check.yml と同じ。依存の postinstall は実行しない
+2. 依存があるなら lockfile がコミットされている。検出の優先順位は dep-check.yml と同じ
+3. 依存の postinstall は実行しない。ネイティブモジュールのビルドが要るプラグインは、`build-command` の先頭で動かす（例: `pnpm rebuild && pnpm run build`）
 
 ## バージョン運用
 

@@ -11,6 +11,14 @@ on:
         description: 検査するプラグインのディレクトリー。リポジトリのルートからの相対パス
         type: string
         default: "."
+      claude-code-version:
+        description: 宣言の検証に使う @anthropic-ai/claude-code の版
+        type: string
+        default: "2.1.352"
+      plugin-kit-version:
+        description: リポジトリに @yuske-nakajima/tako-plugin-kit がないときに使う版
+        type: string
+        default: "0.6.0"
 
 permissions:
   contents: read
@@ -54,24 +62,34 @@ jobs:
           BUILD_COMMAND: ${{ inputs.build-command }}
         run: bash -euo pipefail -c "$BUILD_COMMAND"
 
-      # claude の本体は postinstall が置くので、ここではスクリプトを止めない。
+      # claude の本体は postinstall の install.cjs が置く。npm 12 は依存のスクリプトを
+      # 既定で動かさないので、直接動かす。
       # リポジトリの .npmrc と package.json の影響を受けないよう、外で入れる。
       - name: Install Claude Code
         working-directory: ${{ runner.temp }}
+        env:
+          VERSION: ${{ inputs.claude-code-version }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund @anthropic-ai/claude-code@stable
+          npm install --prefix "$RUNNER_TEMP/claude-code" --ignore-scripts --no-audit --no-fund "@anthropic-ai/claude-code@$VERSION"
+          node "$RUNNER_TEMP/claude-code/node_modules/@anthropic-ai/claude-code/install.cjs"
           "$RUNNER_TEMP/claude-code/node_modules/.bin/claude" --version
 
       - name: Validate Claude Code manifest
         run: '"$RUNNER_TEMP/claude-code/node_modules/.bin/claude" plugin validate "$PLUGIN_PATH"'
 
       # tako の宣言を検証し、サーバーと MCP のサーバーを起動から終了まで動かす。
-      # リポジトリが依存に持つ版を優先し、なければ公開版を使う。
+      # リポジトリが入れた版を優先し、なければ外で入れる。
       - name: Check tako conventions
+        env:
+          VERSION: ${{ inputs.plugin-kit-version }}
         run: |
-          if [ -x node_modules/.bin/tako-plugin-check ]; then
-            node_modules/.bin/tako-plugin-check "$PLUGIN_PATH"
-          else
-            npm install --prefix "$RUNNER_TEMP/tako-plugin-kit" --ignore-scripts --no-audit --no-fund @yuske-nakajima/tako-plugin-kit@latest
-            "$RUNNER_TEMP/tako-plugin-kit/node_modules/.bin/tako-plugin-check" "$PLUGIN_PATH"
-          fi
+          for bin in "$PLUGIN_PATH/node_modules/.bin" node_modules/.bin; do
+            if [ -x "$bin/tako-plugin-check" ]; then
+              echo "リポジトリの $bin/tako-plugin-check を使います"
+              "$bin/tako-plugin-check" "$PLUGIN_PATH"
+              exit
+            fi
+          done
+          echo "npm の @yuske-nakajima/tako-plugin-kit@$VERSION を使います"
+          (cd "$RUNNER_TEMP" && npm install --prefix "$RUNNER_TEMP/tako-plugin-kit" --ignore-scripts --no-audit --no-fund "@yuske-nakajima/tako-plugin-kit@$VERSION")
+          "$RUNNER_TEMP/tako-plugin-kit/node_modules/.bin/tako-plugin-check" "$PLUGIN_PATH"
